@@ -17,7 +17,8 @@ import type { UpdateInfo } from 'electron-updater'
 const ARCH_REPOSITORY = '@REPOSITORY@'
 const ARCH_RELEASES_LATEST_URL = `https://github.com/${ARCH_REPOSITORY}/releases/latest`
 const ARCH_API_LATEST_URL = `https://api.github.com/repos/${ARCH_REPOSITORY}/releases/latest`
-const isArchLinuxNative = process.platform === 'linux' && !process.env.APPIMAGE
+const isArchLinuxNative = process.platform === 'linux' && !process.env.APPIMAGE &&
+  existsSync(path.join(process.resourcesPath, 'arch-release.json'))
 
 function currentArchVersion(): string {
   try {
@@ -309,9 +310,13 @@ import type { UpdateInfo } from 'electron-updater'"""
   if (process.platform !== 'win32' && process.platform !== 'darwin' && !isLinuxAppImage) return"""
     new_guard = """  const isLinuxAppImage = process.platform === 'linux' && Boolean(process.env.APPIMAGE)
   if (process.platform !== 'win32' && process.platform !== 'darwin' && !isLinuxAppImage && !isArchLinuxNative) return"""
-    if old_guard not in text:
-        raise SystemExit('Could not find platform guard in apps/shell/src/main/updater.ts')
-    text = text.replace(old_guard, new_guard, 1)
+    if old_guard in text:
+        text = text.replace(old_guard, new_guard, 1)
+    else:
+        deb_guard = '    !isLinuxAppImage &&\n    !isLinuxDeb\n  )'
+        if text.count(deb_guard) != 1:
+            raise SystemExit('Could not find platform guard in apps/shell/src/main/updater.ts')
+        text = text.replace(deb_guard, '    !isLinuxAppImage &&\n    !isLinuxDeb &&\n    !isArchLinuxNative\n  )', 1)
 
     old_resume = "  installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])"
     new_resume = "  if (!isArchLinuxNative) installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])"
@@ -319,6 +324,8 @@ import type { UpdateInfo } from 'electron-updater'"""
         raise SystemExit('Could not find installResumeDownload in apps/shell/src/main/updater.ts')
     text = text.replace(old_resume, new_resume, 1)
 
+    text = text.replace('autoUpdater.autoInstallOnAppQuit = !isLinuxDeb',
+                        'autoUpdater.autoInstallOnAppQuit = !isLinuxDeb && !isArchLinuxNative')
     target_path.write_text(text, encoding='utf-8')
 
 if __name__ == '__main__':
